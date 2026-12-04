@@ -10,8 +10,11 @@ clear; clc; close all
 %     (C) unweighted least squares on the reduced-exactness nodes Z_red
 %     (D) relaxed hyperinterpolant, eq. (7), on (Z_red, W_red), with an
 %         L2(Omega)-orthonormal basis v = T*C, C'*G*C = I, where G is the
-%         L2 Gram matrix of the translates (QMC, moment.m; eigenvalues of G
-%         below tau_G * lambda_max discarded)
+%         L2 Gram matrix of the translates, computed EXACTLY in closed form
+%         (gram_closed_1d.m); eigenvalues of G <= tau_G * lambda_max are
+%         discarded (tau_G = 0: only non-positive eigenvalues, from rounding)
+%  The MZ constant eta in the diagnostics still uses the QMC Gram matrix,
+%  consistent with the QMC moments used to build the cubature rules.
 %  Fixed shape parameter ep for all n and all kernels.
 %  Coefficients and Lebesgue constants of the least-squares type methods are
 %  computed with the economy QR of sqrt(W)*VZ (Algorithm 1; LS_stable_solver.m,
@@ -35,7 +38,7 @@ n_ctrsVec = [20, 30, 45, 60, 80, 105, 140, 180, 200];
 % (setting of Corollary 2; Reviewer 2, point 9)
 ep = 4;
 
-tau_G = 1e-12;   % relative eigenvalue truncation of G for the L2-orthonormal basis
+tau_G = 0;   % relative eigenvalue truncation of G (0: keep all positive eigenvalues)
 fig_tag = 'test1';
 out_dir = 'test1_results';   % figures, CSV tables and .mat file
 if ~exist(out_dir, 'dir'), mkdir(out_dir); end
@@ -66,9 +69,6 @@ rms_interp     = zeros(nk, nn);
 rms_uls        = zeros(nk, nn);
 rms_hyper_full = zeros(nk, nn);
 
-cond_interp     = zeros(nk, nn);
-cond_uls        = zeros(nk, nn);
-cond_hyper_full = zeros(nk, nn);
 
 leb_interp     = zeros(nk, nn);
 leb_uls        = zeros(nk, nn);
@@ -125,7 +125,6 @@ for k = 1:nk
         end
 
         rms_interp(k,idx)    = rmse(K_test * a_interp, f_test);
-        cond_interp(k,idx)   = cond(K_XX);
         leb_interp(k,idx)    = max(sum(abs(Phi_leb_X), 2));
 
         % ------------------------------------------------------------------
@@ -155,7 +154,6 @@ for k = 1:nk
         a_full = LS_stable_solver(W_full, VZ_full, rhs_full);
 
         rms_hyper_full(k,idx) = rmse(K_test * a_full, f_test);
-        cond_hyper_full(k,idx)= cond(sqrt(W_full) * VZ_full);
         leb_hyper_full(k,idx) = leb_const(K_leb_ctrs, VZ_full, W_full);
 
         % ------------------------------------------------------------------
@@ -184,14 +182,14 @@ for k = 1:nk
         a_uls = LS_stable_solver(W_uls, VZ_red, rhs_red);
 
         rms_uls(k,idx)  = rmse(K_test * a_uls, f_test);
-        cond_uls(k,idx) = cond(VZ_red);
         leb_uls(k,idx)  = leb_const(K_leb_ctrs, VZ_red, W_uls);
 
         % ------------------------------------------------------------------
         %  (D) RELAXED HYPERINTERPOLANT, eq. (7), on (Z_red, W_red)
-        %      L2-orthonormal basis v = T*C from the QMC Gram matrix G
+        %      L2-orthonormal basis v = T*C from the EXACT Gram matrix
         % ------------------------------------------------------------------
-        [C_L2, m_rel(k,idx)] = l2_orthonormal_coeffs(G, tau_G);
+        G_exact = gram_closed_1d(rbf_name, ep, x_ctrs);
+        [C_L2, m_rel(k,idx)] = l2_orthonormal_coeffs(G_exact, tau_G);
         [a_rel, leb_hyper_rel(k,idx)] = hyper_relaxed(VZ_red, w_red, rhs_red, ...
             C_L2, K_leb_ctrs);
 
@@ -228,33 +226,7 @@ col_ref1   = [0.00 0.00 0.00];
     end
 
 % =========================================================================
-%  BLOCK I — CONDITION NUMBER vs n
-% =========================================================================
-for k = 1:nk
-    figure(fig_id); clf; set(gcf,'Color','w'); hold on;
-    plot(n_ctrsVec, cond_interp(k,:), '-^',  'Color',col_interp,'LineWidth', ...
-        1.8,'MarkerSize',6,'MarkerFaceColor',col_interp);
-    plot(n_ctrsVec, cond_uls(k,:), '-o',  'Color',col_uls,   'LineWidth', ...
-        1.8,'MarkerSize',6,'MarkerFaceColor',col_uls);
-    plot(n_ctrsVec, cond_hyper_full(k,:), '--s', 'Color',col_full,  'LineWidth', ...
-        1.8,'MarkerSize',6,'MarkerFaceColor',col_full);
-    set(gca, 'YScale', 'log'); pub_axes(gca);
-
-    xlabel('n','FontSize',14,'FontWeight','bold','Color','k');
-    ylabel('Condition Number (log scale)','FontSize',14,'FontWeight', ...
-        'bold','Color','k');
-
-    lg = legend('Interpolation','Least Squares (Z_{red})','Hyper Full', ...
-        'Location','northwest');
-    pub_legend(lg);
-
-    title(sprintf('f_1 - Condition Number - %s kernel - %s points', rbf_names(k), ...
-        data_distribution),'FontSize',12,'FontWeight','bold','Color','k');
-    savefig_png(fig_id, fig_tag, out_dir); fig_id = fig_id + 1;
-end
-
-% =========================================================================
-%  BLOCK II — RMSE log-log + empirical slopes
+%  BLOCK I — RMSE log-log + empirical slopes
 % =========================================================================
 for k = 1:nk
     tau = tau_vec(k);
@@ -294,7 +266,7 @@ for k = 1:nk
     leg1 = sprintf('Interpolation  O(n^{%.2f})', slope_i);
     leg2 = sprintf('Least Squares (Z_{red})  O(n^{%.2f})', slope_u);
     leg3 = sprintf('Hyper Full     O(n^{%.2f})', slope_hf);
-    leg6 = sprintf('Hyper Relaxed (7)  O(n^{%.2f})', slope_hx);
+    leg6 = sprintf('Hyper Relaxed  O(n^{%.2f})', slope_hx);
     leg5 = sprintf('Ref  O(n^{%.2f})',           slope_theory);
     lg   = legend(leg1,leg2,leg3,leg6,leg5,'Location','northeast');
     pub_legend(lg);
@@ -305,7 +277,7 @@ for k = 1:nk
 end
 
 % =========================================================================
-%  BLOCK III — LEBESGUE CONSTANT log-log
+%  BLOCK II — LEBESGUE CONSTANT log-log
 % =========================================================================
 for k = 1:nk
     figure(fig_id); clf; set(gcf,'Color','w'); hold on;
@@ -327,22 +299,13 @@ for k = 1:nk
     ref_leb = leb_i(1) * (n_ctrsVec / n_ctrsVec(1)).^0.5;
     plot(n_ctrsVec, ref_leb, '-', 'Color',col_ref1, 'LineWidth',1.2);
 
-    log_n_asym = log(n_ctrsVec(achor_idx:end)');
-    slope_li   = fit_slope(log_n_asym, log(leb_i(achor_idx:end)'));
-    slope_lu   = fit_slope(log_n_asym, log(leb_u(achor_idx:end)'));
-    slope_lhf  = fit_slope(log_n_asym, log(leb_hf(achor_idx:end)'));
-    slope_lhx  = fit_slope(log_n_asym, log(leb_hx(achor_idx:end)'));
 
     set(gca, 'XScale','log', 'YScale','log'); pub_axes(gca);
     xlabel('n (log scale)','FontSize',14,'FontWeight','bold','Color','k');
     ylabel('Lebesgue constant (log scale)','FontSize',14,'FontWeight','bold','Color','k');
 
-    leg1 = sprintf('Interpolation  O(n^{%.2f})', slope_li);
-    leg2 = sprintf('Least Squares (Z_{red})  O(n^{%.2f})', slope_lu);
-    leg3 = sprintf('Hyper Full     O(n^{%.2f})', slope_lhf);
-    leg6 = sprintf('Hyper Relaxed (7)  O(n^{%.2f})', slope_lhx);
-    leg5 = sprintf('Ref  O(n^{%.2f})',           0.5);
-    lg   = legend(leg1,leg2,leg3,leg6,leg5,'Location','northwest');
+    lg   = legend('Interpolation', 'Least Squares (Z_{red})', 'Hyper Full', ...
+        'Hyper Relaxed', 'Ref  n^{1/2}', 'Location','northwest');
     pub_legend(lg);
 
     title(sprintf('f_1 - Lebesgue Constant - %s kernel - %s points', rbf_names(k), ...
@@ -376,7 +339,7 @@ T_M = array2table([n_ctrsVec(:), M_full_vec'], 'VariableNames', ...
 writetable(T_M, fullfile(out_dir, 'cubature_size_M_full.csv'));
 
 % Dimension m of the L2-orthonormal basis used by the relaxed hyperinterpolant (7)
-fprintf('\n--- Dimension m of the L2-orthonormal basis (tau_G = %g) vs n ---\n', tau_G);
+fprintf('\n--- Dimension m of the L2-orthonormal basis (exact G, tau_G = %g) vs n ---\n', tau_G);
 fprintf('%-6s', 'n');
 for k = 1:nk, fprintf('  %-12s', sprintf('m(%s)', rbf_names(k))); end
 fprintf('\n');
