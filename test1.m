@@ -10,11 +10,13 @@ clear; clc; close all
 %     (C) unweighted least squares on the reduced-exactness nodes Z_red
 %     (D) relaxed hyperinterpolant, eq. (7), on (Z_red, W_red), with an
 %         L2(Omega)-orthonormal basis v = T*C, C'*G*C = I, where G is the
-%         L2 Gram matrix of the translates, computed EXACTLY in closed form
-%         (gram_closed_1d.m); eigenvalues of G <= tau_G * lambda_max are
-%         discarded (tau_G = 0: only non-positive eigenvalues, from rounding)
-%  The MZ constant eta in the diagnostics still uses the QMC Gram matrix,
-%  consistent with the QMC moments used to build the cubature rules.
+%         L2 Gram matrix of the translates; eigenvalues of G <= tau_G *
+%         lambda_max are discarded (tau_G = 0: only non-positive eigenvalues,
+%         from rounding)
+%  All integrals are EXACT (closed form, moment_exact_1d.m): the moments of
+%  both cubature rules, the Gram matrix G used for (7), and the G used for
+%  the MZ constant eta are the same exact quantities. No QMC in this test;
+%  the exactness tolerance of Algorithm 2 is therefore 1e-10 (cf_opts).
 %  Fixed shape parameter ep for all n and all kernels.
 %  Coefficients and Lebesgue constants of the least-squares type methods are
 %  computed with the economy QR of sqrt(W)*VZ (Algorithm 1; LS_stable_solver.m,
@@ -134,10 +136,10 @@ for k = 1:nk
         %      Algorithm 1.
         % ------------------------------------------------------------------
         reduced_param = 0;
-        [y, err_qmc, G] = moment(ker, x_ctrs, reduced_param);
+        [y, err_mom, G] = moment_exact_1d(rbf_name, ep, x_ctrs, reduced_param);
         N_init = 10 * (n_ctrs + 1);
 
-        opts       = cf_opts(err_qmc);
+        opts       = cf_opts(err_mom);
         opts.nodes = nodes;
         opts.gen   = @(X) prod_basis(X, x_ctrs, ker, reduced_param);
         opts.N_max = size(H_nodes, 1);
@@ -161,10 +163,10 @@ for k = 1:nk
         %  shared by (C) and (D)
         % ------------------------------------------------------------------
         reduced_param = 1;
-        [y_red, err_qmc, G] = moment(ker, x_ctrs, reduced_param);
+        [y_red, err_mom, G] = moment_exact_1d(rbf_name, ep, x_ctrs, reduced_param);
         N_init_r = 2 * (n_ctrs + 1);
 
-        opts       = cf_opts(err_qmc);
+        opts       = cf_opts(err_mom);
         opts.nodes = nodes;
         opts.gen   = @(X) prod_basis(X, x_ctrs, ker, reduced_param);
         opts.N_max = size(H_nodes, 1);
@@ -186,10 +188,9 @@ for k = 1:nk
 
         % ------------------------------------------------------------------
         %  (D) RELAXED HYPERINTERPOLANT, eq. (7), on (Z_red, W_red)
-        %      L2-orthonormal basis v = T*C from the EXACT Gram matrix
+        %      L2-orthonormal basis v = T*C from the exact Gram matrix G
         % ------------------------------------------------------------------
-        G_exact = gram_closed_1d(rbf_name, ep, x_ctrs);
-        [C_L2, m_rel(k,idx)] = l2_orthonormal_coeffs(G_exact, tau_G);
+        [C_L2, m_rel(k,idx)] = l2_orthonormal_coeffs(G, tau_G);
         [a_rel, leb_hyper_rel(k,idx)] = hyper_relaxed(VZ_red, w_red, rhs_red, ...
             C_L2, K_leb_ctrs);
 
