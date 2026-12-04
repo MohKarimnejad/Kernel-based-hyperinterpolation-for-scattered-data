@@ -3,9 +3,8 @@ clear; clc; close all
 %% =========================================================================
 %  TEST 2 — f_2(x) = |x - 0.3|^2.5   (dim = 1)
 %
-%  f_2 is only C^2 at x = 0.3: f_2 in H^s([0,1]) for s < 3 only. It lies in
-%  the native space of LMatern (H^2) but NOT of QMatern (H^3), for which
-%  Corollary 2 does not apply (the reference slope is shown for comparison).
+%  f_2 is only C^2 at x = 0.3: f_2 in H^s([0,1]) for s < 3 only; it lies in
+%  the native spaces of BMatern (H^1) and LMatern (H^2).
 %
 %  Methods:
 %     (A) kernel interpolation at X
@@ -38,8 +37,8 @@ clear; clc; close all
 dim               = 1;
 data_distribution = "Halton";
 
-rbf_names = ["LMatern", "QMatern"];
-tau_vec   = [2, 3];  %1D
+rbf_names = ["BMatern", "LMatern"];
+tau_vec   = [1, 2];  %1D
 
 n_ctrsVec = [20, 30, 45, 60, 80, 105, 140, 180, 200];
 
