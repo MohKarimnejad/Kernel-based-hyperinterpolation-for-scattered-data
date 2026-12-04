@@ -3,14 +3,15 @@ clear; clc; close all
 %% =========================================================================
 %  TEST 1 — f_1(x) = sin(2 pi x) + 0.5 sin(4 pi x)   (dim = 1)
 %
-%  Methods: kernel interpolation at X, unweighted least squares, kernel
-%  hyperinterpolation with full and with reduced exactness.
-%  Reduced exactness: two operators on the same cubature rule (Z, W):
-%     - weighted least-squares solution of eq. (11)   (Algorithm 1, QR)
-%     - relaxed hyperinterpolant, eq. (7), with an L2(Omega)-orthonormal
-%       basis v = T*C, C'*G*C = I, where G is the L2 Gram matrix of the
-%       translates (computed by QMC in moment.m; eigenvalues of G below
-%       tau_G * lambda_max discarded)
+%  Methods:
+%     (A) kernel interpolation at X
+%     (B) hyperinterpolation with full exactness on (Z_full, W_full)
+%         (equal to the weighted least-squares solution of (11), Lemma 2)
+%     (C) unweighted least squares on the reduced-exactness nodes Z_red
+%     (D) relaxed hyperinterpolant, eq. (7), on (Z_red, W_red), with an
+%         L2(Omega)-orthonormal basis v = T*C, C'*G*C = I, where G is the
+%         L2 Gram matrix of the translates (QMC, moment.m; eigenvalues of G
+%         below tau_G * lambda_max discarded)
 %  Fixed shape parameter ep for all n and all kernels.
 %  Coefficients and Lebesgue constants of the least-squares type methods are
 %  computed with the economy QR of sqrt(W)*VZ (Algorithm 1; LS_stable_solver.m,
@@ -64,17 +65,14 @@ nn = length(n_ctrsVec);
 rms_interp     = zeros(nk, nn);
 rms_uls        = zeros(nk, nn);
 rms_hyper_full = zeros(nk, nn);
-rms_hyper_red  = zeros(nk, nn);
 
 cond_interp     = zeros(nk, nn);
 cond_uls        = zeros(nk, nn);
 cond_hyper_full = zeros(nk, nn);
-cond_hyper_red  = zeros(nk, nn);
 
 leb_interp     = zeros(nk, nn);
 leb_uls        = zeros(nk, nn);
 leb_hyper_full = zeros(nk, nn);
-leb_hyper_red  = zeros(nk, nn);
 
 rms_hyper_rel  = zeros(nk, nn);   % relaxed hyperinterpolant, eq. (7)
 leb_hyper_rel  = zeros(nk, nn);
@@ -106,31 +104,12 @@ for k = 1:nk
 
         fprintf('  n = %3d  |  ep = %7.2f\n', n_ctrs, ep);
 
-        % Shared cubature Z_full
-        reduced_param = 0;
-        [y, err_qmc, G] = moment(ker, x_ctrs, reduced_param);
-        r_target = size(y, 1);
-        N_init   = 10 * (n_ctrs + 1);
-        meas     = 1;
-
-        opts       = cf_opts(err_qmc);
-        opts.nodes = nodes;
-        opts.gen   = @(X) prod_basis(X, x_ctrs, ker, reduced_param);
-        opts.N_max = size(H_nodes, 1);
-        [Z_full, w_full, info] = getCF(N_init, meas, y, opts);
-
-        M_full = length(w_full);
-        M_full_vec(k, idx) = M_full;
-
-        VZ_full  = ker(Z_full, x_ctrs);
-        diag_full{k,idx} = cf_diagnostics(info, VZ_full, w_full, G, ker(X_test, x_ctrs));
-        W_full   = diag(w_full);
-        rhs_full = f(Z_full);
-
-        K_leb_ctrs = ker(X_leb, x_ctrs);   % n_leb x n
+        meas       = 1;
+        K_leb_ctrs = ker(X_leb, x_ctrs);    % n_leb x n
+        K_test     = ker(X_test, x_ctrs);   % n_test x n
 
         % ------------------------------------------------------------------
-        %  (A) INTERPOLATION AT X  (Lebesgue unchanged — cardinal functions)
+        %  (A) INTERPOLATION AT X  (Lebesgue constant from cardinal functions)
         % ------------------------------------------------------------------
         K_XX  = ker(x_ctrs, x_ctrs);
         f_X   = f(x_ctrs);
@@ -145,38 +124,46 @@ for k = 1:nk
             Phi_leb_X   = (L_X' \ (L_X \ K_leb_ctrs'))';
         end
 
-        f_pred_interp        = ker(X_test, x_ctrs) * a_interp;
-        rms_interp(k,idx)    = rmse(f_pred_interp, f_test);
+        rms_interp(k,idx)    = rmse(K_test * a_interp, f_test);
         cond_interp(k,idx)   = cond(K_XX);
         leb_interp(k,idx)    = max(sum(abs(Phi_leb_X), 2));
 
         % ------------------------------------------------------------------
-        %  (B) LEAST SQUARES  (unweighted, W = I)
+        %  (B) HYPERINTERPOLATION — FULL EXACTNESS on (Z_full, W_full)
+        %      Under full exactness (7) coincides with the weighted
+        %      least-squares solution of (11) (Lemma 2), computed by
+        %      Algorithm 1.
         % ------------------------------------------------------------------
-        W_uls  = eye(M_full);
-        a_uls  = LS_stable_solver(W_uls, VZ_full, rhs_full);
+        reduced_param = 0;
+        [y, err_qmc, G] = moment(ker, x_ctrs, reduced_param);
+        N_init = 10 * (n_ctrs + 1);
 
-        f_pred_uls      = ker(X_test, x_ctrs) * a_uls;
-        rms_uls(k,idx)  = rmse(f_pred_uls, f_test);
-        cond_uls(k,idx) = cond(VZ_full);
-        leb_uls(k,idx) = leb_const(K_leb_ctrs, VZ_full, W_uls);
+        opts       = cf_opts(err_qmc);
+        opts.nodes = nodes;
+        opts.gen   = @(X) prod_basis(X, x_ctrs, ker, reduced_param);
+        opts.N_max = size(H_nodes, 1);
+        [Z_full, w_full, info] = getCF(N_init, meas, y, opts);
 
-        % ------------------------------------------------------------------
-        %  (C) HYPERINTERPOLATION — FULL EXACTNESS
-        % ------------------------------------------------------------------
+        M_full = length(w_full);
+        M_full_vec(k, idx) = M_full;
+
+        VZ_full  = ker(Z_full, x_ctrs);
+        diag_full{k,idx} = cf_diagnostics(info, VZ_full, w_full, G, K_test);
+        W_full   = diag(w_full);
+        rhs_full = f(Z_full);
+
         a_full = LS_stable_solver(W_full, VZ_full, rhs_full);
 
-        f_pred_hf             = ker(X_test, x_ctrs) * a_full;
-        rms_hyper_full(k,idx) = rmse(f_pred_hf, f_test);
+        rms_hyper_full(k,idx) = rmse(K_test * a_full, f_test);
         cond_hyper_full(k,idx)= cond(sqrt(W_full) * VZ_full);
         leb_hyper_full(k,idx) = leb_const(K_leb_ctrs, VZ_full, W_full);
 
         % ------------------------------------------------------------------
-        %  (D) HYPERINTERPOLATION — REDUCED EXACTNESS
+        %  Cubature rule with REDUCED EXACTNESS (Z_red, W_red),
+        %  shared by (C) and (D)
         % ------------------------------------------------------------------
         reduced_param = 1;
         [y_red, err_qmc, G] = moment(ker, x_ctrs, reduced_param);
-        r_red    = size(y_red, 1);
         N_init_r = 2 * (n_ctrs + 1);
 
         opts       = cf_opts(err_qmc);
@@ -185,30 +172,33 @@ for k = 1:nk
         opts.N_max = size(H_nodes, 1);
         [Z_red, w_red, info] = getCF(N_init_r, meas, y_red, opts);
 
+        M_red   = length(w_red);
         VZ_red  = ker(Z_red, x_ctrs);
-        diag_red{k,idx} = cf_diagnostics(info, VZ_red, w_red, G, ker(X_test, x_ctrs));
-        W_red   = diag(w_red);
+        diag_red{k,idx} = cf_diagnostics(info, VZ_red, w_red, G, K_test);
         rhs_red = f(Z_red);
 
-        a_red = LS_stable_solver(W_red, VZ_red, rhs_red);
+        % ------------------------------------------------------------------
+        %  (C) LEAST SQUARES, unweighted, on the nodes Z_red
+        % ------------------------------------------------------------------
+        W_uls = eye(M_red);
+        a_uls = LS_stable_solver(W_uls, VZ_red, rhs_red);
 
-        f_pred_hr            = ker(X_test, x_ctrs) * a_red;
-        rms_hyper_red(k,idx) = rmse(f_pred_hr, f_test);
-        cond_hyper_red(k,idx)= cond(sqrt(W_red) * VZ_red);
-        leb_hyper_red(k,idx) = leb_const(K_leb_ctrs, VZ_red, W_red);
+        rms_uls(k,idx)  = rmse(K_test * a_uls, f_test);
+        cond_uls(k,idx) = cond(VZ_red);
+        leb_uls(k,idx)  = leb_const(K_leb_ctrs, VZ_red, W_uls);
 
         % ------------------------------------------------------------------
-        %  (E) RELAXED HYPERINTERPOLANT, eq. (7) — same rule (Z_red, w_red)
+        %  (D) RELAXED HYPERINTERPOLANT, eq. (7), on (Z_red, W_red)
         %      L2-orthonormal basis v = T*C from the QMC Gram matrix G
         % ------------------------------------------------------------------
         [C_L2, m_rel(k,idx)] = l2_orthonormal_coeffs(G, tau_G);
         [a_rel, leb_hyper_rel(k,idx)] = hyper_relaxed(VZ_red, w_red, rhs_red, ...
             C_L2, K_leb_ctrs);
 
-        rms_hyper_rel(k,idx) = rmse(ker(X_test, x_ctrs) * a_rel, f_test);
+        rms_hyper_rel(k,idx) = rmse(K_test * a_rel, f_test);
 
         fprintf('    M_full = %d  |  M_red = %d  |  m (L2 basis) = %d\n', ...
-            M_full, length(w_red), m_rel(k,idx));
+            M_full, M_red, m_rel(k,idx));
 
     end % n loop
 end % kernel loop
@@ -222,7 +212,6 @@ achor_idx = 2;
 col_interp = [0.47 0.67 0.19];
 col_uls    = [0.00 0.45 0.74];
 col_full   = [0.85 0.33 0.10];
-col_red    = [0.93 0.69 0.13];
 col_rel    = [0.64 0.08 0.18];
 col_ref1   = [0.00 0.00 0.00];
 
@@ -249,15 +238,13 @@ for k = 1:nk
         1.8,'MarkerSize',6,'MarkerFaceColor',col_uls);
     plot(n_ctrsVec, cond_hyper_full(k,:), '--s', 'Color',col_full,  'LineWidth', ...
         1.8,'MarkerSize',6,'MarkerFaceColor',col_full);
-    plot(n_ctrsVec, cond_hyper_red(k,:), '-.d', 'Color',col_red,   'LineWidth', ...
-        1.8,'MarkerSize',6,'MarkerFaceColor',col_red);
     set(gca, 'YScale', 'log'); pub_axes(gca);
 
     xlabel('n','FontSize',14,'FontWeight','bold','Color','k');
     ylabel('Condition Number (log scale)','FontSize',14,'FontWeight', ...
         'bold','Color','k');
 
-    lg = legend('Interpolation','Least Squares','Hyper Full','Hyper Reduced', ...
+    lg = legend('Interpolation','Least Squares (Z_{red})','Hyper Full', ...
         'Location','northwest');
     pub_legend(lg);
 
@@ -278,7 +265,6 @@ for k = 1:nk
     rmse_i  = rms_interp(k,:);
     rmse_u  = rms_uls(k,:);
     rmse_hf = rms_hyper_full(k,:);
-    rmse_hr = rms_hyper_red(k,:);
     rmse_hx = rms_hyper_rel(k,:);
 
     plot(n_ctrsVec, rmse_i,  '-^',  'Color',col_interp,'LineWidth',1.8, ...
@@ -287,8 +273,6 @@ for k = 1:nk
         'MarkerSize',6,'MarkerFaceColor',col_uls);
     plot(n_ctrsVec, rmse_hf, '--s', 'Color',col_full,  'LineWidth',1.8, ...
         'MarkerSize',6,'MarkerFaceColor',col_full);
-    plot(n_ctrsVec, rmse_hr, '-.d', 'Color',col_red,   'LineWidth',1.8, ...
-        'MarkerSize',6,'MarkerFaceColor',col_red);
     plot(n_ctrsVec, rmse_hx, ':p',  'Color',col_rel,   'LineWidth',1.8, ...
         'MarkerSize',7,'MarkerFaceColor',col_rel);
 
@@ -296,7 +280,6 @@ for k = 1:nk
     slope_i    = fit_slope(log_n_asym, log(rmse_i(achor_idx:end)'));
     slope_u    = fit_slope(log_n_asym, log(rmse_u(achor_idx:end)'));
     slope_hf   = fit_slope(log_n_asym, log(rmse_hf(achor_idx:end)'));
-    slope_hr   = fit_slope(log_n_asym, log(rmse_hr(achor_idx:end)'));
     slope_hx   = fit_slope(log_n_asym, log(rmse_hx(achor_idx:end)'));
 
     n_anchor  = n_ctrsVec(achor_idx);
@@ -309,12 +292,11 @@ for k = 1:nk
     ylabel('RMSE (log scale)','FontSize',14,'FontWeight','bold','Color','k');
 
     leg1 = sprintf('Interpolation  O(n^{%.2f})', slope_i);
-    leg2 = sprintf('Least Squares  O(n^{%.2f})', slope_u);
+    leg2 = sprintf('Least Squares (Z_{red})  O(n^{%.2f})', slope_u);
     leg3 = sprintf('Hyper Full     O(n^{%.2f})', slope_hf);
-    leg4 = sprintf('Hyper Reduced, LS (11)  O(n^{%.2f})', slope_hr);
-    leg6 = sprintf('Hyper Reduced, (7)      O(n^{%.2f})', slope_hx);
+    leg6 = sprintf('Hyper Relaxed (7)  O(n^{%.2f})', slope_hx);
     leg5 = sprintf('Ref  O(n^{%.2f})',           slope_theory);
-    lg   = legend(leg1,leg2,leg3,leg4,leg6,leg5,'Location','northeast');
+    lg   = legend(leg1,leg2,leg3,leg6,leg5,'Location','northeast');
     pub_legend(lg);
     title(sprintf('f_1 - RMSE - %s kernel - %s points', rbf_names(k), data_distribution), ...
         'FontSize',12,'FontWeight','bold','Color','k');
@@ -331,7 +313,6 @@ for k = 1:nk
     leb_i  = leb_interp(k,:);
     leb_u  = leb_uls(k,:);
     leb_hf = leb_hyper_full(k,:);
-    leb_hr = leb_hyper_red(k,:);
     leb_hx = leb_hyper_rel(k,:);
 
     plot(n_ctrsVec, leb_i,  '-^',  'Color',col_interp,'LineWidth',1.8, ...
@@ -340,8 +321,6 @@ for k = 1:nk
         'MarkerSize',6,'MarkerFaceColor',col_uls);
     plot(n_ctrsVec, leb_hf, '--s', 'Color',col_full,  'LineWidth',1.8,...
         'MarkerSize',6,'MarkerFaceColor',col_full);
-    plot(n_ctrsVec, leb_hr, '-.d', 'Color',col_red,   'LineWidth',1.8, ...
-        'MarkerSize',6,'MarkerFaceColor',col_red);
     plot(n_ctrsVec, leb_hx, ':p',  'Color',col_rel,   'LineWidth',1.8, ...
         'MarkerSize',7,'MarkerFaceColor',col_rel);
 
@@ -352,7 +331,6 @@ for k = 1:nk
     slope_li   = fit_slope(log_n_asym, log(leb_i(achor_idx:end)'));
     slope_lu   = fit_slope(log_n_asym, log(leb_u(achor_idx:end)'));
     slope_lhf  = fit_slope(log_n_asym, log(leb_hf(achor_idx:end)'));
-    slope_lhr  = fit_slope(log_n_asym, log(leb_hr(achor_idx:end)'));
     slope_lhx  = fit_slope(log_n_asym, log(leb_hx(achor_idx:end)'));
 
     set(gca, 'XScale','log', 'YScale','log'); pub_axes(gca);
@@ -360,12 +338,11 @@ for k = 1:nk
     ylabel('Lebesgue constant (log scale)','FontSize',14,'FontWeight','bold','Color','k');
 
     leg1 = sprintf('Interpolation  O(n^{%.2f})', slope_li);
-    leg2 = sprintf('Least Squares  O(n^{%.2f})', slope_lu);
+    leg2 = sprintf('Least Squares (Z_{red})  O(n^{%.2f})', slope_lu);
     leg3 = sprintf('Hyper Full     O(n^{%.2f})', slope_lhf);
-    leg4 = sprintf('Hyper Reduced, LS (11)  O(n^{%.2f})', slope_lhr);
-    leg6 = sprintf('Hyper Reduced, (7)      O(n^{%.2f})', slope_lhx);
+    leg6 = sprintf('Hyper Relaxed (7)  O(n^{%.2f})', slope_lhx);
     leg5 = sprintf('Ref  O(n^{%.2f})',           0.5);
-    lg   = legend(leg1,leg2,leg3,leg4,leg6,leg5,'Location','northwest');
+    lg   = legend(leg1,leg2,leg3,leg6,leg5,'Location','northwest');
     pub_legend(lg);
 
     title(sprintf('f_1 - Lebesgue Constant - %s kernel - %s points', rbf_names(k), ...
