@@ -10,9 +10,12 @@ clear; clc; close all
 %     (C) unweighted least squares on the reduced-exactness nodes Z_red
 %     (D) relaxed hyperinterpolant, eq. (7), on (Z_red, W_red), with an
 %         L2(Omega)-orthonormal basis v = T*C, C'*G*C = I, where G is the
-%         L2 Gram matrix of the translates; eigenvalues of G <= tau_G *
-%         lambda_max are discarded (tau_G = 0: only non-positive eigenvalues,
-%         from rounding)
+%         L2 Gram matrix of the translates. The basis is built by PIVOTED
+%         Cholesky of G (an L2 Newton basis, l2_orthonormal_pchol.m): at each
+%         step the centre with the largest remaining pivot is selected; the
+%         factorization stops when the largest remaining pivot is
+%         <= tol_pchol * max(diag(G)). The basis spans the translates of the
+%         m selected centres (m <= n).
 %  All integrals are EXACT (closed form, moment_exact_1d.m): the moments of
 %  both cubature rules, the Gram matrix G used for (7), and the G used for
 %  the MZ constant eta are the same exact quantities. No QMC in this test;
@@ -40,7 +43,7 @@ n_ctrsVec = [20, 30, 45, 60, 80, 105, 140, 180, 200];
 % (setting of Corollary 2; Reviewer 2, point 9)
 ep = 4;
 
-tau_G = 0;   % relative eigenvalue truncation of G (0: keep all positive eigenvalues)
+tol_pchol = [];   % pivot tolerance of the pivoted Cholesky ([] -> n*eps)
 fig_tag = 'test1';
 out_dir = 'test1_results';   % figures, CSV tables and .mat file
 if ~exist(out_dir, 'dir'), mkdir(out_dir); end
@@ -79,6 +82,7 @@ leb_hyper_full = zeros(nk, nn);
 rms_hyper_rel  = zeros(nk, nn);   % relaxed hyperinterpolant, eq. (7)
 leb_hyper_rel  = zeros(nk, nn);
 m_rel          = zeros(nk, nn);   % dimension of the L2-orthonormal basis
+orth_rel       = zeros(nk, nn);   % ||C'*G*C - I||_2 (orthonormality check)
 
 M_full_vec = zeros(nk, nn);
 ep_used    = zeros(nk, nn);
@@ -190,7 +194,8 @@ for k = 1:nk
         %  (D) RELAXED HYPERINTERPOLANT, eq. (7), on (Z_red, W_red)
         %      L2-orthonormal basis v = T*C from the exact Gram matrix G
         % ------------------------------------------------------------------
-        [C_L2, m_rel(k,idx)] = l2_orthonormal_coeffs(G, tau_G);
+        [C_L2, m_rel(k,idx)] = l2_orthonormal_pchol(G, tol_pchol);
+        orth_rel(k,idx) = norm(C_L2' * G * C_L2 - eye(m_rel(k,idx)));
         [a_rel, leb_hyper_rel(k,idx)] = hyper_relaxed(VZ_red, w_red, rhs_red, ...
             C_L2, K_leb_ctrs);
 
@@ -339,16 +344,17 @@ T_M = array2table([n_ctrsVec(:), M_full_vec'], 'VariableNames', ...
     [{'n'}, cellstr("M_full_" + rbf_names)]);
 writetable(T_M, fullfile(out_dir, 'cubature_size_M_full.csv'));
 
-% Dimension m of the L2-orthonormal basis used by the relaxed hyperinterpolant (7)
-fprintf('\n--- Dimension m of the L2-orthonormal basis (exact G, tau_G = %g) vs n ---\n', tau_G);
+% Dimension m of the L2-orthonormal basis (pivoted Cholesky of the exact G)
+% and its orthonormality error ||C'*G*C - I||_2
+fprintf('\n--- L2-orthonormal basis (pivoted Cholesky, exact G): m and ||C''GC - I|| vs n ---\n');
 fprintf('%-6s', 'n');
-for k = 1:nk, fprintf('  %-12s', sprintf('m(%s)', rbf_names(k))); end
+for k = 1:nk, fprintf('  %-8s %-10s', sprintf('m(%s)', rbf_names(k)), 'orth.err'); end
 fprintf('\n');
 for idx = 1:nn
     fprintf('%-6d', n_ctrsVec(idx));
-    for k = 1:nk, fprintf('  %-12d', m_rel(k,idx)); end
+    for k = 1:nk, fprintf('  %-8d %-10.1e', m_rel(k,idx), orth_rel(k,idx)); end
     fprintf('\n');
 end
-T_m = array2table([n_ctrsVec(:), m_rel'], 'VariableNames', ...
-    [{'n'}, cellstr("m_" + rbf_names)]);
+T_m = array2table([n_ctrsVec(:), m_rel', orth_rel'], 'VariableNames', ...
+    [{'n'}, cellstr("m_" + rbf_names), cellstr("orth_err_" + rbf_names)]);
 writetable(T_m, fullfile(out_dir, 'l2_basis_dimension.csv'));

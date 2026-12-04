@@ -13,7 +13,7 @@ function [a, leb] = hyper_relaxed(VZ, w, y, C, K_leb)
 %   VZ    : M x n  kernel translates at the cubature nodes
 %   w     : M x 1  cubature weights
 %   y     : M x 1  f at the cubature nodes
-%   C     : n x m  from l2_orthonormal_coeffs.m
+%   C     : n x m  with C*G*C = I (e.g. from l2_orthonormal_pchol.m)
 %   K_leb : (optional) n_leb x n kernel translates on the Lebesgue grid
 %
 % Outputs
