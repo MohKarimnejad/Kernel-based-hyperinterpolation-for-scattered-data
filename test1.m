@@ -18,6 +18,9 @@ clear; clc; close all
 %  the MZ constant eta are the same exact quantities. No QMC in this test;
 %  the exactness tolerance of Algorithm 2 is therefore 1e-10 (cf_opts).
 %  Fixed shape parameter ep for all n and all kernels.
+%  Branch small-M0: Algorithm 2 starts from M_0 = n + 2 for BOTH cubature
+%  rules and adds one node per iteration, so the reported M is the smallest
+%  number of nested Halton nodes giving an exact positive rule.
 %  Coefficients and Lebesgue constants of the least-squares type methods are
 %  computed with the economy QR of sqrt(W)*VZ (Algorithm 1; LS_stable_solver.m,
 %  leb_const.m). The interpolation Lebesgue constant is computed from the
@@ -137,7 +140,7 @@ for k = 1:nk
         % ------------------------------------------------------------------
         reduced_param = 0;
         [y, err_mom, G] = moment_exact_1d(rbf_name, ep, x_ctrs, reduced_param);
-        N_init = 10 * (n_ctrs + 1);
+        N_init = n_ctrs + 2;          % small start: M grows by 1 from n+2
 
         opts       = cf_opts(err_mom);
         opts.nodes = nodes;
@@ -164,7 +167,7 @@ for k = 1:nk
         % ------------------------------------------------------------------
         reduced_param = 1;
         [y_red, err_mom, G] = moment_exact_1d(rbf_name, ep, x_ctrs, reduced_param);
-        N_init_r = 2 * (n_ctrs + 1);
+        N_init_r = n_ctrs + 2;        % small start: M grows by 1 from n+2
 
         opts       = cf_opts(err_mom);
         opts.nodes = nodes;
