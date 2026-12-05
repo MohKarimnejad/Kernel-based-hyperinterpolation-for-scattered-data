@@ -1,7 +1,7 @@
 clear; clc; close all
 
 %% =========================================================================
-%  TEST 4 — FRANKE FUNCTION ON AN L-SHAPED DOMAIN  (dim = 2)
+%  TEST 3 — FRANKE FUNCTION ON AN L-SHAPED DOMAIN  (dim = 2)
 %
 %  Omega = [0,1]^2 \ (1/2,1]^2  (non-tensor domain, |Omega| = 3/4).
 %  No standard cubature is used: the kernel AND the polynomial methods build
@@ -21,7 +21,10 @@ clear; clc; close all
 %  Coefficients and Lebesgue constants: economy QR (Algorithm 1).
 %  Figures: RMSE vs number of function evaluations, Lebesgue constant.
 %  Fixed shape parameter ep for all n and all kernels.
-%  Output: figures, CSV tables and .mat file in test4_results/.
+%  Figure for the largest n: centres X and cubature nodes Z (reduced
+%  exactness) for each kernel. Note that X and Z are both taken from the
+%  same nested Halton sequence in Omega, so X is contained in Z.
+%  Output: figures, CSV tables and .mat file in test3_results/.
 % =========================================================================
 addpath('functions')
 
@@ -43,8 +46,8 @@ n_poly    = (q_vec + 1) .* (q_vec + 2) / 2;
 L_qmc = 1e5;                     % QMC points for the moments
 N_box = 4e5;                     % Halton points in the bounding box
 
-fig_tag = 'test4';
-out_dir = 'test4_results';       % figures, CSV tables and .mat file
+fig_tag = 'test3';
+out_dir = 'test3_results';       % figures, CSV tables and .mat file
 if ~exist(out_dir, 'dir'), mkdir(out_dir); end
 
 %% -------------------------------------------------------------------------
@@ -73,7 +76,8 @@ nq = numel(q_vec);
 rms_interp = zeros(nk, nn);  rms_uls = zeros(nk, nn);  rms_red = zeros(nk, nn);
 leb_interp = zeros(nk, nn);  leb_uls = zeros(nk, nn);  leb_red = zeros(nk, nn);
 M_red = zeros(nk, nn);
-diag_red = cell(nk, nn);     % cubature diagnostics, kernel (Reviewer 2, point 7)
+diag_red = cell(nk, nn);
+X_final = cell(1, nk);  Z_final = cell(1, nk);  w_final = cell(1, nk);   % largest n     % cubature diagnostics, kernel (Reviewer 2, point 7)
 
 rms_poly = zeros(1, nq); leb_poly = zeros(1, nq);
 M_poly   = zeros(1, nq);
@@ -139,6 +143,9 @@ for k = 1:nk
         [Z, w, info] = getCF(2 * (n_ctrs + 1), Dom.meas, y, opts);
 
         VZ = Kfun(Z);  W = diag(w);  yZ = f(Z);
+        if idx == nn
+            X_final{k} = x_ctrs;  Z_final{k} = Z;  w_final{k} = w;
+        end
         M_red(k, idx)    = numel(w);
         diag_red{k, idx} = cf_diagnostics(info, VZ, w, G, K_test);
 
@@ -192,7 +199,7 @@ for k = 1:nk
     ylabel('RMSE', 'FontSize', 13, 'FontWeight', 'bold');
     pub_legend(legend('Kernel interpolation (n)', 'Kernel LS (M)', ...
         'Kernel hyper reduced (M)', 'Poly hyper reduced (M_p)', 'Location', 'southwest'));
-    title(['f_4 - RMSE vs function evaluations - ' ttl], 'FontSize', 12, 'FontWeight', 'bold');
+    title(['f_3 - RMSE vs function evaluations - ' ttl], 'FontSize', 12, 'FontWeight', 'bold');
     savefig_png(fig_id, fig_tag, out_dir); fig_id = fig_id + 1;
 
     % ---- Lebesgue constant vs dimension ------------------------
@@ -208,9 +215,29 @@ for k = 1:nk
     ylabel('Lebesgue constant', 'FontSize', 13, 'FontWeight', 'bold');
     pub_legend(legend('Kernel interpolation', 'Kernel LS', 'Kernel hyper reduced', ...
         'Poly hyper reduced', 'Ref  n^{1/2}', 'Location', 'northwest'));
-    title(['f_4 - Lebesgue constant - ' ttl], 'FontSize', 12, 'FontWeight', 'bold');
+    title(['f_3 - Lebesgue constant - ' ttl], 'FontSize', 12, 'FontWeight', 'bold');
     savefig_png(fig_id, fig_tag, out_dir); fig_id = fig_id + 1;
 
+end
+
+%% =========================================================================
+%  CENTRES AND CUBATURE NODES FOR THE LARGEST n
+% =========================================================================
+Lx = [0 1 1 0.5 0.5 0 0];  Ly = [0 0 0.5 0.5 1 1 0];   % boundary of the L-shape
+for k = 1:nk
+    figure(fig_id); clf; set(gcf, 'Color', 'w'); hold on;
+    plot(Lx, Ly, 'k-', 'LineWidth', 1.5);
+    plot(Z_final{k}(:,1), Z_final{k}(:,2), '.', 'Color', C.uls, 'MarkerSize', 6);
+    plot(X_final{k}(:,1), X_final{k}(:,2), 'o', 'Color', C.interp, ...
+        'MarkerSize', 4, 'LineWidth', 1.0);
+    axis equal; axis([0 1 0 1]); pub_axes(gca);
+    xlabel('x_1', 'FontSize', 13, 'FontWeight', 'bold');
+    ylabel('x_2', 'FontSize', 13, 'FontWeight', 'bold');
+    pub_legend(legend('\partial\Omega', sprintf('cubature nodes Z  (M = %d)', size(Z_final{k},1)), ...
+        sprintf('centres X  (n = %d)', size(X_final{k},1)), 'Location', 'northeast'));
+    title(sprintf('Centres and cubature nodes (reduced exactness) - %s kernel', rbf_names(k)), ...
+        'FontSize', 12, 'FontWeight', 'bold');
+    savefig_png(fig_id, fig_tag, out_dir); fig_id = fig_id + 1;
 end
 
 fprintf('\nDone. %d figures saved.\n', fig_id - 1);
@@ -220,7 +247,7 @@ print_cf_diagnostics(diag_red, rbf_names, n_ctrsVec, ...
 print_cf_diagnostics(diag_poly, "Poly", n_poly, ...
     'polynomial, reduced exactness (n = n_p)', ...
     fullfile(out_dir, 'cubature_diagnostics_poly_red.csv'));
-save(fullfile(out_dir, 'diagnostics_test4.mat'), 'diag_red', 'diag_poly', ...
+save(fullfile(out_dir, 'diagnostics_test3.mat'), 'diag_red', 'diag_poly', ...
     'n_ctrsVec', 'q_vec', 'n_poly', 'rbf_names', 'ep');
 
 %% =========================================================================
