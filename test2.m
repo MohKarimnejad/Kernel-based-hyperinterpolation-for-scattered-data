@@ -24,6 +24,9 @@ clear; clc; close all
 %  Figures: RMSE vs n, Lebesgue constant. The number of function evaluations
 %  (= number of cubature nodes M) is reported in the diagnostics tables.
 %  Fixed shape parameter ep for all n and all kernels.
+%  Algorithm 2 starts from M_0 = 3(n+1) (full exactness) and M_0 = 2(n+1)
+%  (relaxed exactness), adding one node per iteration. Compared with Test 1
+%  (M_0 = n+2) this uses more nodes but keeps the MZ constant eta < 1.
 %  Coefficients and Lebesgue constants of the least-squares type methods are
 %  computed with the economy QR of sqrt(W)*VZ (Algorithm 1; LS_stable_solver.m,
 %  leb_const.m). The interpolation Lebesgue constant is computed from the
@@ -144,7 +147,7 @@ for k = 1:nk
         % ------------------------------------------------------------------
         reduced_param = 0;
         [y, err_mom, G] = moment(ker, x_ctrs, reduced_param);
-        N_init = 10 * (n_ctrs + 1);
+        N_init = 3 * (n_ctrs + 1);    % M_0 for full exactness
 
         opts       = cf_opts(err_mom);
         opts.nodes = nodes;
@@ -171,7 +174,7 @@ for k = 1:nk
         % ------------------------------------------------------------------
         reduced_param = 1;
         [y_red, err_mom, G] = moment(ker, x_ctrs, reduced_param);
-        N_init_r = 2 * (n_ctrs + 1);
+        N_init_r = 2 * (n_ctrs + 1);  % M_0 for relaxed exactness
 
         opts       = cf_opts(err_mom);
         opts.nodes = nodes;
