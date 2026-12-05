@@ -13,12 +13,17 @@ clear; clc; close all
 %  Methods:
 %     (A) Kernel interpolation at X                 (n function values)
 %     (B) Kernel least squares, unweighted, at Z    (M function values)
-%     (C) Kernel hyperinterpolation, reduced        (M function values)
-%     (D) Polynomial hyperinterpolation, reduced    (M_p function values),
+%     (C) Kernel Hyper Relaxed, formula (7)         (M function values)
+%     (D) Polynomial Hyper Relaxed, formula (7)     (M_p function values),
 %         tensor Legendre basis of total degree q, n_p = (q+1)(q+2)/2
 %
-%  Moments are computed by QMC on the first L Halton points in Omega.
-%  Coefficients and Lebesgue constants: economy QR (Algorithm 1).
+%  Hyper Relaxed: formula (7) with an L2(Omega)-orthonormal basis v = T*C,
+%  C'*G*C = I, from the eigendecomposition of the QMC Gram matrix G on the
+%  L-shape (eigenvalues <= tau_G * lambda_max discarded, m = dimension
+%  kept). The same treatment is used for kernels and polynomials: the
+%  Legendre basis is orthonormal on the box, not on Omega.
+%  Moments and G are computed by QMC on the first L Halton points in Omega.
+%  Interpolation: Cholesky. Unweighted LS: economy QR.
 %  Figures: RMSE vs number of function evaluations, Lebesgue constant.
 %  Fixed shape parameter ep for all n and all kernels.
 %  Figure for the largest n: centres X and cubature nodes Z (reduced
@@ -38,6 +43,7 @@ rbf_names = ["LMatern", "QMatern"];
 tau_vec   = [5/2, 7/2];          % d = 2: tau = nu + d/2
 
 ep = 4;                          % fixed shape parameter (Reviewer 2, point 9)
+tau_G = 1e-12;                   % relative eigenvalue truncation of G
 
 n_ctrsVec = [80, 105, 140, 180, 240, 300, 380, 460, 560, 680, 800, 1000, 1200];
 q_vec     = [11, 13, 16, 19, 22, 26, 30, 34, 38, 43, 47];   % n_p = 78 ... 1176
@@ -76,15 +82,16 @@ nq = numel(q_vec);
 rms_interp = zeros(nk, nn);  rms_uls = zeros(nk, nn);  rms_red = zeros(nk, nn);
 leb_interp = zeros(nk, nn);  leb_uls = zeros(nk, nn);  leb_red = zeros(nk, nn);
 M_red = zeros(nk, nn);
-diag_red = cell(nk, nn);
-X_final = cell(1, nk);  Z_final = cell(1, nk);  w_final = cell(1, nk);   % largest n     % cubature diagnostics, kernel (Reviewer 2, point 7)
+m_rel = zeros(nk, nn);          % dimension of the L2-orthonormal basis
+diag_red = cell(nk, nn);      % cubature diagnostics, kernel (Reviewer 2, point 7)
+X_final = cell(1, nk);  Z_final = cell(1, nk);  w_final = cell(1, nk);   % largest n
 
 rms_poly = zeros(1, nq); leb_poly = zeros(1, nq);
-M_poly   = zeros(1, nq);
+M_poly   = zeros(1, nq);  m_poly = zeros(1, nq);
 diag_poly = cell(1, nq);     % cubature diagnostics, polynomial
 
 %% =========================================================================
-%  (D) POLYNOMIAL HYPERINTERPOLATION, REDUCED EXACTNESS
+%  (D) POLYNOMIAL HYPER RELAXED, FORMULA (7)
 % =========================================================================
 fprintf('=== Polynomial hyperinterpolation on %s ===\n', Dom.name);
 for qi = 1:nq
@@ -102,16 +109,16 @@ for qi = 1:nq
 
     [Z, w, info] = getCF(2 * n_poly(qi), Dom.meas, y, opts);
 
-    VZ = Pfun(Z);  W = diag(w);
-    a  = LS_stable_solver(W, VZ, f(Z));
+    VZ = Pfun(Z);
+    [C_L2, m_poly(qi)] = l2_orthonormal_coeffs(G, tau_G);
+    [a, leb_poly(qi)]  = hyper_relaxed(VZ, w, f(Z), C_L2, Pfun(X_leb));
 
     rms_poly(qi)  = rmse(Pfun(X_test) * a, f_test);
-    leb_poly(qi)  = leb_const(Pfun(X_leb), VZ, W);
     M_poly(qi)    = numel(w);
     diag_poly{1, qi} = cf_diagnostics(info, VZ, w, G, Pfun(X_test));
 
-    fprintf('  q = %2d  n_p = %4d  M = %5d  |  RMSE = %.3e  Leb = %.2f\n', ...
-        q, n_poly(qi), M_poly(qi), rms_poly(qi), leb_poly(qi));
+    fprintf('  q = %2d  n_p = %4d  M = %5d  m = %4d  |  RMSE = %.3e  Leb = %.2f\n', ...
+        q, n_poly(qi), M_poly(qi), m_poly(qi), rms_poly(qi), leb_poly(qi));
 end
 
 %% =========================================================================
@@ -142,7 +149,7 @@ for k = 1:nk
 
         [Z, w, info] = getCF(2 * (n_ctrs + 1), Dom.meas, y, opts);
 
-        VZ = Kfun(Z);  W = diag(w);  yZ = f(Z);
+        VZ = Kfun(Z);  yZ = f(Z);
         if idx == nn
             X_final{k} = x_ctrs;  Z_final{k} = Z;  w_final{k} = w;
         end
@@ -167,13 +174,13 @@ for k = 1:nk
         rms_uls(k, idx)  = rmse(K_test * a_u, f_test);
         leb_uls(k, idx)  = leb_const(K_leb, VZ, W_u);
 
-        % ---- (C) hyperinterpolation, reduced exactness ------------------
-        a_r = LS_stable_solver(W, VZ, yZ);
+        % ---- (C) Hyper Relaxed, formula (7) -----------------------------
+        [C_L2, m_rel(k, idx)]     = l2_orthonormal_coeffs(G, tau_G);
+        [a_r, leb_red(k, idx)]    = hyper_relaxed(VZ, w, yZ, C_L2, K_leb);
         rms_red(k, idx)  = rmse(K_test * a_r, f_test);
-        leb_red(k, idx)  = leb_const(K_leb, VZ, W);
 
-        fprintf('  n = %4d  M = %5d  |  RMSE: int %.2e  LS %.2e  hyp %.2e  |  Leb hyp %.2f\n', ...
-            n_ctrs, M_red(k, idx), rms_interp(k, idx), rms_uls(k, idx), ...
+        fprintf('  n = %4d  M = %5d  m = %4d  |  RMSE: int %.2e  LS %.2e  relax %.2e  |  Leb relax %.2f\n', ...
+            n_ctrs, M_red(k, idx), m_rel(k, idx), rms_interp(k, idx), rms_uls(k, idx), ...
             rms_red(k, idx), leb_red(k, idx));
     end
 end
@@ -198,7 +205,7 @@ for k = 1:nk
     xlabel('number of function evaluations', 'FontSize', 13, 'FontWeight', 'bold');
     ylabel('RMSE', 'FontSize', 13, 'FontWeight', 'bold');
     pub_legend(legend('Kernel interpolation (n)', 'Kernel LS (M)', ...
-        'Kernel hyper reduced (M)', 'Poly hyper reduced (M_p)', 'Location', 'southwest'));
+        'Kernel Hyper Relaxed (M)', 'Poly Hyper Relaxed (M_p)', 'Location', 'southwest'));
     title(['f_3 - RMSE vs function evaluations - ' ttl], 'FontSize', 12, 'FontWeight', 'bold');
     savefig_png(fig_id, fig_tag, out_dir); fig_id = fig_id + 1;
 
@@ -213,8 +220,8 @@ for k = 1:nk
     set(gca, 'XScale', 'log', 'YScale', 'log'); pub_axes(gca);
     xlabel('dimension n (kernel) / n_p (polynomial)', 'FontSize', 13, 'FontWeight', 'bold');
     ylabel('Lebesgue constant', 'FontSize', 13, 'FontWeight', 'bold');
-    pub_legend(legend('Kernel interpolation', 'Kernel LS', 'Kernel hyper reduced', ...
-        'Poly hyper reduced', 'Ref  n^{1/2}', 'Location', 'northwest'));
+    pub_legend(legend('Kernel interpolation', 'Kernel LS', 'Kernel Hyper Relaxed', ...
+        'Poly Hyper Relaxed', 'Ref  n^{1/2}', 'Location', 'northwest'));
     title(['f_3 - Lebesgue constant - ' ttl], 'FontSize', 12, 'FontWeight', 'bold');
     savefig_png(fig_id, fig_tag, out_dir); fig_id = fig_id + 1;
 
@@ -247,8 +254,15 @@ print_cf_diagnostics(diag_red, rbf_names, n_ctrsVec, ...
 print_cf_diagnostics(diag_poly, "Poly", n_poly, ...
     'polynomial, reduced exactness (n = n_p)', ...
     fullfile(out_dir, 'cubature_diagnostics_poly_red.csv'));
+T_m = array2table([n_ctrsVec(:), M_red', m_rel'], 'VariableNames', ...
+    ['n', strcat('M_', cellstr(rbf_names)), strcat('m_', cellstr(rbf_names))]);
+writetable(T_m, fullfile(out_dir, 'l2_basis_dimension_kernel.csv'));
+T_mp = array2table([q_vec(:), n_poly(:), M_poly(:), m_poly(:)], 'VariableNames', ...
+    {'q', 'n_p', 'M_p', 'm_p'});
+writetable(T_mp, fullfile(out_dir, 'l2_basis_dimension_poly.csv'));
 save(fullfile(out_dir, 'diagnostics_test3.mat'), 'diag_red', 'diag_poly', ...
-    'n_ctrsVec', 'q_vec', 'n_poly', 'rbf_names', 'ep');
+    'n_ctrsVec', 'q_vec', 'n_poly', 'rbf_names', 'ep', 'tau_G', ...
+    'M_red', 'm_rel', 'M_poly', 'm_poly');
 
 %% =========================================================================
 %  LOCAL FUNCTIONS
