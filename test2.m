@@ -21,8 +21,8 @@ clear; clc; close all
 %  used for (7), and the G used for the MZ constant eta are the same QMC
 %  quantities (the setting when no closed form is available, as in 2D).
 %  The exactness tolerance of Algorithm 2 is max(1e-10, 10 * QMC error).
-%  Figures: RMSE vs n, RMSE vs number of function evaluations
-%  (n for interpolation, M_red for (C) and (D), M_full for (B)), Lebesgue.
+%  Figures: RMSE vs n, Lebesgue constant. The number of function evaluations
+%  (= number of cubature nodes M) is reported in the diagnostics tables.
 %  Fixed shape parameter ep for all n and all kernels.
 %  Coefficients and Lebesgue constants of the least-squares type methods are
 %  computed with the economy QR of sqrt(W)*VZ (Algorithm 1; LS_stable_solver.m,
@@ -286,35 +286,7 @@ for k = 1:nk
 end
 
 % =========================================================================
-%  BLOCK II — RMSE vs NUMBER OF FUNCTION EVALUATIONS (R1 point 7, R2 point 10)
-% =========================================================================
-for k = 1:nk
-    figure(fig_id); clf; set(gcf,'Color','w'); hold on;
-
-    plot(n_ctrsVec,        rms_interp(k,:),     '-^',  'Color',col_interp,'LineWidth',1.8, ...
-        'MarkerSize',6,'MarkerFaceColor',col_interp);
-    plot(M_red_vec(k,:),   rms_uls(k,:),        '-o',  'Color',col_uls,   'LineWidth',1.8, ...
-        'MarkerSize',6,'MarkerFaceColor',col_uls);
-    plot(M_full_vec(k,:),  rms_hyper_full(k,:), '--s', 'Color',col_full,  'LineWidth',1.8, ...
-        'MarkerSize',6,'MarkerFaceColor',col_full);
-    plot(M_red_vec(k,:),   rms_hyper_rel(k,:),  ':p',  'Color',col_rel,   'LineWidth',1.8, ...
-        'MarkerSize',7,'MarkerFaceColor',col_rel);
-
-    set(gca, 'XScale','log', 'YScale','log'); pub_axes(gca);
-    xlabel('number of function evaluations (log scale)','FontSize',14,'FontWeight','bold','Color','k');
-    ylabel('RMSE (log scale)','FontSize',14,'FontWeight','bold','Color','k');
-
-    lg = legend('Interpolation (n)', 'Least Squares (M_{red})', 'Hyper Full (M_{full})', ...
-        'Hyper Relaxed (M_{red})', 'Location','northeast');
-    pub_legend(lg);
-    title(sprintf('f_2 - RMSE vs function evaluations - %s kernel - %s points', ...
-        rbf_names(k), data_distribution), 'FontSize',12,'FontWeight','bold','Color','k');
-
-    savefig_png(fig_id, fig_tag, out_dir); fig_id = fig_id + 1;
-end
-
-% =========================================================================
-%  BLOCK III — LEBESGUE CONSTANT log-log
+%  BLOCK II — LEBESGUE CONSTANT log-log
 % =========================================================================
 for k = 1:nk
     figure(fig_id); clf; set(gcf,'Color','w'); hold on;
