@@ -177,7 +177,7 @@ for k = 1:nk
 
         M_red   = length(w_red);
         VZ_red  = ker(Z_red, x_ctrs);
-        diag_red{k,idx} = cf_diagnostics(info, VZ_red, w_red, G, K_test);
+        diag_red{k,idx} = cf_diagnostics(info, VZ_red, w_red, G, K_test, tau_G);
         rhs_red = f(Z_red);
 
         % ------------------------------------------------------------------
