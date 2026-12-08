@@ -40,8 +40,8 @@ clear; clc; close all
 dim               = 1;
 data_distribution = "Halton";
 
-rbf_names = ["BMatern", "LMatern"];
-tau_vec   = [1, 2];  %1D
+rbf_names = ["BMatern", "LMatern", "QMatern"];
+tau_vec   = [1, 2, 3];  %1D
 
 n_ctrsVec = [20, 30, 45, 60, 80, 105, 140, 180, 200];
 

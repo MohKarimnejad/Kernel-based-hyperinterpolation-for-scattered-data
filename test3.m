@@ -39,14 +39,14 @@ addpath('functions')
 dim  = 2;
 Dom  = domain_Lshape();
 
-rbf_names = ["LMatern", "QMatern"];
-tau_vec   = [5/2, 7/2];          % d = 2: tau = nu + d/2
+rbf_names = ["BMatern", "LMatern", "QMatern"];
+tau_vec   = [3/2, 5/2, 7/2];          % d = 2: tau = nu + d/2
 
 ep = 4;                          % fixed shape parameter (Reviewer 2, point 9)
 tau_G = 1e-12;                   % relative eigenvalue truncation of G
 
 n_ctrsVec = [80, 105, 140, 180, 240, 300, 380, 460, 560, 680, 800, 1000, 1200];
-q_vec     = [11, 13, 16, 19, 22, 26, 30, 34, 38, 43, 47];   % n_p = 78 ... 1176
+q_vec     = 7:3:22;                % n_p = 36 ... 276
 n_poly    = (q_vec + 1) .* (q_vec + 2) / 2;
 
 L_qmc = 1e5;                     % QMC points for the moments
@@ -107,7 +107,7 @@ for qi = 1:nq
     opts.gen   = @(X) Pfun(X)';
     opts.N_max = size(H, 1);
 
-    [Z, w, info] = getCF(2 * n_poly(qi), Dom.meas, y, opts);
+    [Z, w, info] = getCF(5 * n_poly(qi), Dom.meas, y, opts);
 
     VZ = Pfun(Z);
     [C_L2, m_poly(qi)] = l2_orthonormal_coeffs(G, tau_G);
@@ -147,7 +147,7 @@ for k = 1:nk
         opts.gen   = @(X) [ones(size(X,1), 1), Kfun(X)]';
         opts.N_max = size(H, 1);
 
-        [Z, w, info] = getCF(2 * (n_ctrs + 1), Dom.meas, y, opts);
+        [Z, w, info] = getCF(5 * (n_ctrs + 1), Dom.meas, y, opts);
 
         VZ = Kfun(Z);  yZ = f(Z);
         if idx == nn
@@ -225,26 +225,6 @@ for k = 1:nk
     title(['f_3 - Lebesgue constant - ' ttl], 'FontSize', 12, 'FontWeight', 'bold');
     savefig_png(fig_id, fig_tag, out_dir); fig_id = fig_id + 1;
 
-end
-
-%% =========================================================================
-%  CENTRES AND CUBATURE NODES FOR THE LARGEST n
-% =========================================================================
-Lx = [0 1 1 0.5 0.5 0 0];  Ly = [0 0 0.5 0.5 1 1 0];   % boundary of the L-shape
-for k = 1:nk
-    figure(fig_id); clf; set(gcf, 'Color', 'w'); hold on;
-    plot(Lx, Ly, 'k-', 'LineWidth', 1.5);
-    plot(Z_final{k}(:,1), Z_final{k}(:,2), '.', 'Color', C.uls, 'MarkerSize', 6);
-    plot(X_final{k}(:,1), X_final{k}(:,2), 'o', 'Color', C.interp, ...
-        'MarkerSize', 4, 'LineWidth', 1.0);
-    axis equal; axis([0 1 0 1]); pub_axes(gca);
-    xlabel('x_1', 'FontSize', 13, 'FontWeight', 'bold');
-    ylabel('x_2', 'FontSize', 13, 'FontWeight', 'bold');
-    pub_legend(legend('\partial\Omega', sprintf('cubature nodes Z  (M = %d)', size(Z_final{k},1)), ...
-        sprintf('centres X  (n = %d)', size(X_final{k},1)), 'Location', 'northeast'));
-    title(sprintf('Centres and cubature nodes (reduced exactness) - %s kernel', rbf_names(k)), ...
-        'FontSize', 12, 'FontWeight', 'bold');
-    savefig_png(fig_id, fig_tag, out_dir); fig_id = fig_id + 1;
 end
 
 fprintf('\nDone. %d figures saved.\n', fig_id - 1);
