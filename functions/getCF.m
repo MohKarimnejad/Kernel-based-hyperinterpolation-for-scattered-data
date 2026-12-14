@@ -21,17 +21,19 @@ function [X, w, info] = getCF(N, meas, y, opts)
 %           .delta  rank tolerance for BG       (default 1e-10)
 %           .dN     nodes added per iteration   (default 1, as in the paper)
 %           .N_max  maximum number of nodes     (default 1e5)
+%           .eps_b  estimated relative error of b (default 0; only stored)
 %
 % Outputs
 %   X     : nodes (N x dim)
 %   w     : weights (N x 1)
 %   info  : struct with fields residual, w_min, w_max, rank, N,
-%           iterations, converged, tol, delta
+%           iterations, converged, tol, delta, eps_b
 
     tol   = get_opt(opts, 'tol',   1e-10);
     delta = get_opt(opts, 'delta', 1e-10);
     dN    = get_opt(opts, 'dN',    1);
     N_max = get_opt(opts, 'N_max', 1e5);
+    eps_b = get_opt(opts, 'eps_b', 0);
     nodes_fun = opts.nodes;
     gen_fun   = opts.gen;
 
@@ -61,7 +63,8 @@ function [X, w, info] = getCF(N, meas, y, opts)
 
     info = struct('residual', residual, 'w_min', w_min, 'w_max', max(w), ...
                   'rank', r, 'N', size(X, 1), 'iterations', iter, ...
-                  'converged', converged, 'tol', tol, 'delta', delta);
+                  'converged', converged, 'tol', tol, 'delta', delta, ...
+                  'eps_b', eps_b);
 end
 
 function v = get_opt(opts, name, default)

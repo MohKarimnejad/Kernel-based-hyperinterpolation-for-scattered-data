@@ -13,7 +13,8 @@ function D = cf_diagnostics(info, VZ, w, G, K_test, tau_G)
 %
 % Output struct D
 %   M          number of nodes (= function evaluations)
-%   residual   ||A W - b||_inf / ||b||_inf       (cubature residual)
+%   residual   ||A W - b||_inf / ||b||_inf       (cubature residual rho)
+%   eps_b      estimated relative error of the moments b (0 if exact)
 %   w_min      min weight   (no weight is modified)
 %   w_max      max weight
 %   rank_A     numerical rank of the generator matrix A
@@ -52,7 +53,10 @@ function D = cf_diagnostics(info, VZ, w, G, K_test, tau_G)
     Mz = (Mz + Mz') / 2;
     eta = max(abs(eig(Mz) - 1));
 
-    D = struct('M', numel(w), 'residual', info.residual, ...
+    eps_b = 0;
+    if isfield(info, 'eps_b'), eps_b = info.eps_b; end
+
+    D = struct('M', numel(w), 'residual', info.residual, 'eps_b', eps_b, ...
                'w_min', min(w), 'w_max', max(w), 'rank_A', info.rank, ...
                'rank_VZ', rank_VZ, 'repro', repro, 'eta', eta, ...
                'n_eta', n_eta, 'converged', info.converged);

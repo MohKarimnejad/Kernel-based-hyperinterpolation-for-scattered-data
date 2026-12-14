@@ -10,4 +10,5 @@ function opts = cf_opts(err_qmc)
     opts.delta = 1e-10;                      % rank tolerance (pivoted QR)
     opts.dN    = 1;                          % nodes added per iteration
     opts.N_max = 1e5;                        % maximum number of nodes
+    opts.eps_b = err_qmc;                    % estimated relative error of the moments
 end
